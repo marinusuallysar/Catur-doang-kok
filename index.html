@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="id"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Catur Analisis</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<style>
+body{font-family:sans-serif;margin:0;padding:12px;background:#222;color:#eee;text-align:center}
+#board{display:grid;grid-template-columns:repeat(8,1fr);width:min(96vw,420px);margin:12px auto}
+.sq{display:flex;align-items:center;justify-content:center;font-size:min(9vw,40px);aspect-ratio:1;cursor:pointer;user-select:none}
+.l{background:#f0d9b5}.d{background:#b58863}
+.sel{outline:3px solid #3b82f6;outline-offset:-3px}
+.hint{outline:3px solid #22c55e;outline-offset:-3px}
+button{padding:10px 14px;margin:4px;font-size:16px;border:0;border-radius:8px}
+</style></head><body>
+<h2>Catur Analisis</h2>
+<div id="board"></div>
+<div id="infoEl">Memuat mesin...</div>
+<button onclick="saran()">Saran langkah</button>
+<button onclick="undo()">Undo</button>
+<button onclick="reset()">Ulang</button>
+<script>
+const game = new Chess();
+const G = {k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟'};
+let sel = null, hint = [];
+const boardEl = document.getElementById('board');
+const infoEl = document.getElementById('infoEl');
+function setInfo(t){ infoEl.textContent = t; }
+
+function draw(){
+  boardEl.innerHTML = '';
+  const b = game.board();
+  for(let r=0;r<8;r++) for(let c=0;c<8;c++){
+    const name = 'abcdefgh'[c] + (8-r);
+    const d = document.createElement('div');
+    d.className = 'sq ' + ((r+c)%2 ? 'd':'l')
+      + (name===sel ? ' sel':'') + (hint.includes(name) ? ' hint':'');
+    const p = b[r][c];
+    if(p){
+      d.textContent = G[p.type];
+      if(p.color==='w'){
+        d.style.color = '#fff';
+        d.style.textShadow = '0 0 2px #000,0 0 2px #000,0 0 2px #000';
+      } else d.style.color = '#000';
+    }
+    d.onclick = () => tap(name);
+    boardEl.appendChild(d);
+  }
+  setInfo(game.game_over() ? 'Permainan selesai'
+    : (game.turn()==='w' ? 'Giliran Putih' : 'Giliran Hitam'));
+}
+
+function tap(n){
+  hint = [];
+  if(sel){
+    const m = game.move({from:sel, to:n, promotion:'q'});
+    sel = null;
+    if(m){ draw(); return; }
+  }
+  const p = game.get(n);
+  if(p && p.color===game.turn()) sel = n;
+  draw();
+}
+
+function undo(){ game.undo(); sel=null; hint=[]; draw(); }
+function reset(){ game.reset(); sel=null; hint=[]; draw(); }
+
+let eng = null, ready = false;
+fetch('https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js')
+  .then(r => r.text())
+  .then(t => {
+    eng = new Worker(URL.createObjectURL(new Blob([t],{type:'text/javascript'})));
+    eng.onmessage = e => {
+      const s = typeof e.data==='string' ? e.data : '';
+      if(s==='readyok'){ ready = true; setInfo('Mesin siap'); }
+      if(s.startsWith('bestmove')){
+        const mv = s.split(' ')[1];
+        hint = [mv.slice(0,2), mv.slice(2,4)];
+        draw();
+        setInfo('Saran: ' + mv.slice(0,2) + ' → ' + mv.slice(2,4));
+      }
+    };
+    eng.postMessage('uci');
+    eng.postMessage('isready');
+  })
+  .catch(() => setInfo('Gagal memuat mesin'));
+
+function saran(){
+  if(!ready) return setInfo('Mesin belum siap');
+  setInfo('Berpikir...');
+  eng.postMessage('position fen ' + game.fen());
+  eng.postMessage('go depth 12');
+}
+draw();
+</script></body></html>
